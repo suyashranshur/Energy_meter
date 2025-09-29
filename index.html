@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Smart Meter Dashboard</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f7f9fb;
+        }
+        .metric-card {
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+        .metric-card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 15px rgba(0, 0, 0, 0.1);
+        }
+    </style>
+</head>
+<body class="p-4 sm:p-8 min-h-screen">
+
+    <div class="max-w-6xl mx-auto">
+        <!-- Header -->
+        <header class="text-center mb-8 p-4 bg-white rounded-xl shadow-lg border-t-4 border-indigo-500">
+            <h1 class="text-3xl font-bold text-gray-800">IoT Smart Meter Billing Center</h1>
+            <p class="text-indigo-600 mt-1">Real-Time Usage & Configuration Control</p>
+        </header>
+
+        <!-- Loading & Status Messages -->
+        <div id="loading" class="text-center p-4 bg-blue-100 text-blue-800 rounded-lg shadow-md mb-6">
+            Fetching status and configuration...
+        </div>
+        <div id="fetch-status-bar" class="text-center text-sm font-medium text-gray-600 mb-4">
+            <span id="fetchStatusMessage"></span>
+        </div>
+        <div id="status-message" class="hidden text-center p-4 rounded-lg shadow-md mb-6" role="alert"></div>
+
+        <!-- Dashboard Metrics Grid -->
+        <div id="dashboard-metrics" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
+            
+            <!-- Metric 1: Live Power -->
+            <div class="metric-card bg-white p-6 rounded-xl shadow-md border-l-4 border-yellow-500">
+                <p class="text-sm font-semibold text-gray-500 uppercase">Instant Power Load</p>
+                <h2 id="metric-webpow" class="text-4xl font-bold mt-1 text-gray-900">-- W</h2>
+                <span class="text-xs text-yellow-600">From ThingSpeak Field 2</span>
+            </div>
+
+            <!-- Metric 2: Current Meter Reading (Raw KWh) -->
+            <div class="metric-card bg-white p-6 rounded-xl shadow-md border-l-4 border-blue-500">
+                <p class="text-sm font-semibold text-gray-500 uppercase">Current Meter Reading (Raw)</p>
+                <h2 id="metric-current-kwh" class="text-4xl font-bold mt-1 text-gray-900">-- kWh</h2>
+                <span class="text-xs text-blue-600">From ThingSpeak Field 1 (ESP Total)</span>
+            </div>
+
+            <!-- Metric 3: Adjusted Total Billed KWh (Additive) -->
+            <div class="metric-card bg-white p-6 rounded-xl shadow-md border-l-4 border-indigo-500 bg-indigo-50">
+                <p class="text-sm font-semibold text-gray-500 uppercase">Adjusted Total KWh (Billed)</p>
+                <h2 id="metric-consumption" class="text-4xl font-bold mt-1 text-indigo-700">-- kWh</h2>
+                <span class="text-xs text-indigo-600">Raw Reading + Starting KWh Offset</span>
+            </div>
+
+            <!-- Metric 4: Estimated Bill Amount -->
+            <div class="metric-card bg-white p-6 rounded-xl shadow-md border-l-4 border-red-500">
+                <p class="text-sm font-semibold text-gray-500 uppercase">Estimated Bill Amount</p>
+                <h2 id="metric-bill" class="text-4xl font-bold mt-1 text-red-700">-- Rs</h2>
+                <span class="text-xs text-red-600">Calculated by Backend (Tiered)</span>
+            </div>
+        </div>
+
+        <!-- Configuration and Reset -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+
+            <!-- Configuration Form -->
+            <div class="lg:col-span-2 bg-white p-8 rounded-xl shadow-lg border-t-4 border-indigo-500">
+                <h2 class="text-2xl font-semibold mb-6 text-gray-700">Billing Configuration</h2>
+                <form id="configForm">
+
+                    <!-- STARTING KWH READING (OFFSET) -->
+                    <div class="mb-4">
+                        <label for="startKwhReading" class="block text-sm font-medium text-gray-700">1. Starting KWh Reading (Previous KWh Offset)</label>
+                        <input type="number" step="0.001" id="startKwhReading" name="startKwhReading" required class="mt-1 p-2 block w-full border border-gray-300 rounded-md shadow-inner focus:ring-indigo-500 focus:border-indigo-500">
+                        <p class="text-xs text-gray-500 mt-1">This value is **added** to the current meter reading for the total billable amount.</p>
+                    </div>
+
+                    <div class="mb-4">
+                        <label for="unitPriceTier1" class="block text-sm font-medium text-gray-700">2. Unit Price Tier 1 (0-100 kWh)</label>
+                        <input type="number" step="0.01" id="unitPriceTier1" name="unitPriceTier1" required class="mt-1 p-2 block w-full border border-gray-300 rounded-md shadow-inner focus:ring-indigo-500 focus:border-indigo-500">
+                        <p class="text-xs text-gray-500 mt-1">This value is synced to the ESP's OLED (ThingSpeak Field 3).</p>
+                    </div>
+                    <div class="mb-4">
+                        <label for="unitPriceTier2" class="block text-sm font-medium text-gray-700">3. Unit Price Tier 2 (Above 100 kWh)</label>
+                        <input type="number" step="0.01" id="unitPriceTier2" name="unitPriceTier2" required class="mt-1 p-2 block w-full border border-gray-300 rounded-md shadow-inner focus:ring-indigo-500 focus:border-indigo-500">
+                    </div>
+                    <div class="mb-4">
+                        <label for="fixedChargeRs" class="block text-sm font-medium text-gray-700">4. Fixed Monthly Charge (Rs)</label>
+                        <input type="number" step="0.01" id="fixedChargeRs" name="fixedChargeRs" required class="mt-1 p-2 block w-full border border-gray-300 rounded-md shadow-inner focus:ring-indigo-500 focus:border-indigo-500">
+                    </div>
+                    <div class="mb-6">
+                        <label for="freewheelingChargePercent" class="block text-sm font-medium text-gray-700">5. Freewheeling Charge (%)</label>
+                        <input type="number" step="0.01" id="freewheelingChargePercent" name="freewheelingChargePercent" required class="mt-1 p-2 block w-full border border-gray-300 rounded-md shadow-inner focus:ring-indigo-500 focus:border-indigo-500">
+                    </div>
+
+                    <button type="submit" id="configSubmitBtn" class="w-full bg-indigo-600 text-white py-3 rounded-md font-semibold hover:bg-indigo-700 transition duration-150 shadow-md focus:outline-none focus:ring-4 focus:ring-indigo-500 focus:ring-opacity-50">
+                        Update All Parameters & Sync Tier 1 Price
+                    </button>
+                </form>
+            </div>
+
+            <!-- Reset Panel -->
+            <div class="bg-white p-8 rounded-xl shadow-lg border-t-4 border-red-500 flex flex-col justify-between">
+                <div>
+                    <h2 class="text-2xl font-semibold mb-4 text-gray-700">Device Commands</h2>
+                    <p class="text-sm text-gray-600 mb-6">
+                        Sends a command flag (ThingSpeak Field 4 = 1) to the ESP8266 to perform a hard reset of its internal total energy counter and EEPROM storage.
+                    </p>
+                </div>
+                <button id="resetButton" class="w-full bg-red-600 text-white py-3 rounded-md font-semibold hover:bg-red-700 transition duration-150 shadow-md focus:outline-none focus:ring-4 focus:ring-red-500 focus:ring-opacity-50">
+                    Reset Total kWh (Remote)
+                </button>
+            </div>
+        </div>
+        
+        <!-- Footer -->
+        <footer class="text-center mt-10 text-gray-500 text-sm border-t pt-4">
+            &copy; 2025, made by <a href="https://portfolio-8cd54.web.app/index.html" class="text-indigo-600 hover:text-indigo-800 font-semibold">DIYminds.in</a>
+        </footer>
+    </div>
+
+    <!-- Confirmation Modal (REPLACES ALERT/CONFIRM) -->
+    <div id="resetModal" class="fixed inset-0 bg-gray-600 bg-opacity-75 hidden items-center justify-center p-4 z-50">
+        <div class="bg-white rounded-lg shadow-xl p-6 w-full max-w-sm">
+            <h3 class="text-xl font-bold text-red-600 mb-4">Confirm Reset</h3>
+            <p class="text-gray-700 mb-6">
+                Are you sure you want to send the remote reset command? This will set the device's internal total kWh to zero.
+            </p>
+            <div class="flex justify-end space-x-4">
+                <button id="cancelReset" class="px-4 py-2 text-gray-700 bg-gray-200 rounded-md hover:bg-gray-300 transition">
+                    Cancel
+                </button>
+                <button id="confirmReset" class="px-4 py-2 text-white bg-red-600 rounded-md hover:bg-red-700 transition">
+                    Confirm Reset
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // API_BASE_URL should be set to '/api' for Vercel deployment
+        const API_BASE_URL = '/api'; 
+        const statusMessage = document.getElementById('status-message');
+        const loadingSpinner = document.getElementById('loading');
+        const configForm = document.getElementById('configForm');
+        const configSubmitBtn = document.getElementById('configSubmitBtn');
+
+        const resetButton = document.getElementById('resetButton');
+        const resetModal = document.getElementById('resetModal');
+        const confirmReset = document.getElementById('confirmReset');
+        const cancelReset = document.getElementById('cancelReset');
+        
+        const fetchStatusMessage = document.getElementById('fetchStatusMessage');
+
+        // --- UTILITY FUNCTIONS ---
+
+        function showStatus(message, type = 'success') {
+            statusMessage.textContent = message;
+            statusMessage.className = `p-4 rounded-lg shadow-md mb-6 ${type === 'success' ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'}`;
+            statusMessage.classList.remove('hidden');
+            loadingSpinner.classList.add('hidden');
+            setTimeout(() => {
+                statusMessage.classList.add('hidden');
+            }, 8000);
+        }
+
+        function updateDashboard(data) {
+            // Update Metric Cards
+            document.getElementById('metric-webpow').textContent = `${data.live.webpow} W`;
+            document.getElementById('metric-current-kwh').textContent = `${data.live.currentKwhReading} kWh`;
+            document.getElementById('metric-consumption').textContent = `${data.live.kwhConsumption} kWh`;
+            document.getElementById('metric-bill').textContent = `${data.live.billAmount} Rs`;
+
+            // Update Configuration Form with current values
+            document.getElementById('unitPriceTier1').value = data.config.unitPriceTier1;
+            document.getElementById('unitPriceTier2').value = data.config.unitPriceTier2;
+            document.getElementById('fixedChargeRs').value = data.config.fixedChargeRs;
+            document.getElementById('freewheelingChargePercent').value = data.config.freewheelingChargePercent;
+            document.getElementById('startKwhReading').value = data.config.startKwhReading;
+
+            loadingSpinner.classList.add('hidden');
+        }
+
+        // --- FETCH STATUS ---
+
+        async function fetchStatus() {
+            // Display 'Updating...' message during fetch
+            fetchStatusMessage.textContent = "Updating...";
+
+            try {
+                // Use relative path for Vercel deployment
+                const response = await fetch(`${API_BASE_URL}/status`);
+                
+                // Hide the main loading spinner after the first successful fetch
+                loadingSpinner.classList.add('hidden');
+                
+                if (!response.ok) {
+                    throw new Error(`HTTP error! status: ${response.status}`);
+                }
+                const data = await response.json();
+                
+                if (data.success) {
+                    updateDashboard(data);
+                    fetchStatusMessage.textContent = 'Last Updated: ' + new Date().toLocaleTimeString();
+                } else {
+                    showStatus(data.message || 'Failed to fetch status data from backend.', 'error');
+                }
+            } catch (error) {
+                console.error("Fetch Status Error:", error);
+                // Keep displaying the error status permanently if the backend is down
+                showStatus(`Could not connect to backend server. Ensure the Vercel deployment is running and the database is accessible.`, 'error');
+                fetchStatusMessage.textContent = 'Connection Failed';
+            }
+        }
+
+        // --- CONFIG SUBMISSION ---
+
+        async function handleConfigSubmit(event) {
+            event.preventDefault();
+            configSubmitBtn.disabled = true;
+            configSubmitBtn.textContent = 'Processing...';
+            statusMessage.classList.add('hidden');
+
+            const configData = {
+                unitPriceTier1: document.getElementById('unitPriceTier1').value,
+                unitPriceTier2: document.getElementById('unitPriceTier2').value,
+                fixedChargeRs: document.getElementById('fixedChargeRs').value,
+                freewheelingChargePercent: document.getElementById('freewheelingChargePercent').value,
+                startKwhReading: document.getElementById('startKwhReading').value
+            };
+
+            try {
+                const response = await fetch(`${API_BASE_URL}/config`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(configData)
+                });
+
+                const result = await response.json();
+
+                if (response.ok && result.success) {
+                    showStatus(result.message || 'Configuration updated successfully in DB and Tier 1 Rupee synced to ESP.', 'success');
+                    fetchStatus(); // Refresh dashboard
+                } else {
+                    throw new Error(result.message || 'Failed to update configuration.');
+                }
+            } catch (error) {
+                console.error("Config Submit Error:", error);
+                showStatus(`Failed to update config: ${error.message}`, 'error');
+            } finally {
+                configSubmitBtn.disabled = false;
+                configSubmitBtn.textContent = 'Update All Parameters & Sync Tier 1 Price';
+            }
+        }
+
+        // --- RESET COMMAND HANDLER ---
+
+        async function handleRemoteReset() {
+            resetModal.classList.add('hidden');
+            resetButton.disabled = true;
+            resetButton.textContent = 'Sending Command...';
+            statusMessage.classList.add('hidden');
+
+            try {
+                const response = await fetch(`${API_BASE_URL}/reset`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' }
+                });
+
+                const result = await response.json();
+
+                if (response.ok && result.success) {
+                    showStatus(result.message || 'Reset command sent. ESP will reset and clear flag within 60 seconds.', 'success');
+                } else {
+                    throw new Error(result.message || 'Failed to send reset command.');
+                }
+            } catch (error) {
+                console.error("Remote Reset Error:", error);
+                showStatus(`Remote reset failed: ${error.message}`, 'error');
+            } finally {
+                resetButton.disabled = false;
+                resetButton.textContent = 'Reset Total kWh (Remote)';
+            }
+        }
+
+        // --- EVENT LISTENERS ---
+
+        configForm.addEventListener('submit', handleConfigSubmit);
+
+        // Modal Handlers
+        // Use flex utilities for centering the modal
+        resetButton.addEventListener('click', () => resetModal.classList.remove('hidden'));
+        resetButton.addEventListener('click', () => resetModal.classList.add('flex')); 
+        cancelReset.addEventListener('click', () => resetModal.classList.add('hidden'));
+        confirmReset.addEventListener('click', handleRemoteReset);
+
+        // Initial fetch
+        fetchStatus();
+        // Set up interval to refresh status every 60 seconds (1 minute)
+        setInterval(fetchStatus, 60000); 
+    </script>
+
+</body>
+</html>
